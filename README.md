@@ -15,7 +15,8 @@ that answers with the bytes a real one sends. `make demo` records it.</sub>
 
 - **Finds and connects.** Roadie searches for Marshall speakers over Bluetooth
   Low Energy, connects to the first one it finds, and shows its model,
-  firmware and serial number.
+  firmware and serial number. Turn Bluetooth off and on and it reconnects,
+  unless you disconnected the speaker yourself.
 - **Volume in the speaker's own steps.** 0 to the maximum the speaker reports
   (31 on an ACTON III), with no rounding through a percentage.
 - **Bass and treble.** Each band runs −5 to +5 around flat, with a

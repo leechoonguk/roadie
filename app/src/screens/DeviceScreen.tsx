@@ -55,8 +55,9 @@ const MIRROR = Platform.select<string | null>({ macos: 'the desktop widget', web
  *
  * Opening the app is the request to control the speaker, so it searches at
  * launch, selects and connects the first speaker that offers the control
- * service, and stops searching once connected. The selected speaker is also
- * what the desktop widget shows — selecting is choosing.
+ * service, and stops searching once connected. Bluetooth going off and on
+ * again brings back every connection the user did not end. The selected
+ * speaker is also what the desktop widget shows — selecting is choosing.
  */
 export function DeviceScreen(): React.JSX.Element {
   const [bluetooth, setBluetooth] = useState<BluetoothState>('unknown');
@@ -69,6 +70,9 @@ export function DeviceScreen(): React.JSX.Element {
   // Speakers connected automatically once; after a manual Disconnect the app
   // must not reconnect behind the user's back.
   const autoConnected = useRef(new Set<string>());
+  // Speakers asked to connect and not disconnected by hand since.
+  const wanted = useRef(new Set<string>());
+  const bluetoothLost = useRef(false);
 
   const speakers = speakerRows(rows);
   const selected = rows.find(row => row.identifier === selectedId) ?? null;
@@ -79,7 +83,23 @@ export function DeviceScreen(): React.JSX.Element {
 
   useEffect(() => {
     const subscriptions = [
-      marshallBle.onStateChanged(setBluetooth),
+      marshallBle.onStateChanged(state => {
+        setBluetooth(state);
+        if (state === 'poweredOn') {
+          if (bluetoothLost.current && wanted.current.size > 0) {
+            // Losing Bluetooth ended every link and pending connect; no platform restores them.
+            wanted.current.forEach(identifier => marshallBle.connect(identifier));
+          } else if (bluetoothLost.current) {
+            // A search asked for while it was off found nothing, and only the Swift core resumes one.
+            marshallBle.startScan();
+            setScanning(true);
+          }
+          bluetoothLost.current = false;
+        } else if (state !== 'unknown') {
+          // Every launch passes through 'unknown'; that is not a loss.
+          bluetoothLost.current = true;
+        }
+      }),
       marshallBle.onDeviceDiscovered(device =>
         setRows(current => applyDiscovered(current, device)),
       ),
@@ -127,6 +147,7 @@ export function DeviceScreen(): React.JSX.Element {
     setSelectedId(controllable.identifier);
     if (!controllable.isConnected && !autoConnected.current.has(controllable.identifier)) {
       autoConnected.current.add(controllable.identifier);
+      wanted.current.add(controllable.identifier);
       marshallBle.connect(controllable.identifier);
     }
   }, [controllable, selected]);
@@ -151,7 +172,17 @@ export function DeviceScreen(): React.JSX.Element {
 
   // The core forgets every speaker that is not connected when a search starts,
   // so a row kept here would offer a Connect that fails as "Unknown device".
+  // One the user still wants connects again as soon as the search finds it.
   const searchAgain = () => {
+    for (const row of rows) {
+      if (!row.isConnected && wanted.current.delete(row.identifier)) {
+        autoConnected.current.delete(row.identifier);
+      }
+    }
+    // A dropped speaker left selected would be back without being picked, and so without connecting.
+    if (selected?.isConnected !== true) {
+      setSelectedId(null);
+    }
     setRows(current => current.filter(row => row.isConnected));
     marshallBle.startScan();
     setScanning(true);
@@ -233,8 +264,14 @@ export function DeviceScreen(): React.JSX.Element {
           key={selected.identifier}
           row={selected}
           widgetNote={widgetNote}
-          onConnect={() => marshallBle.connect(selected.identifier)}
-          onDisconnect={() => marshallBle.disconnect(selected.identifier)}
+          onConnect={() => {
+            wanted.current.add(selected.identifier);
+            marshallBle.connect(selected.identifier);
+          }}
+          onDisconnect={() => {
+            wanted.current.delete(selected.identifier);
+            marshallBle.disconnect(selected.identifier);
+          }}
           onVolume={level =>
             changeControl(selected.identifier, { volume: level }, () =>
               marshallBle.setVolume(selected.identifier, level),

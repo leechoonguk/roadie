@@ -148,6 +148,60 @@ test('a manual disconnect is not undone by the automatic connect', async () => {
   expect(marshallBle.connect).not.toHaveBeenCalled();
 });
 
+/** Bluetooth switched off and on: the link drops, then the adapter reports both states. */
+async function cycleBluetooth(): Promise<void> {
+  await emit('deviceUpdated', { identifier: 'A', isConnected: false });
+  await emit('stateChanged', { state: 'poweredOff' });
+  await emit('stateChanged', { state: 'poweredOn' });
+}
+
+test('Bluetooth coming back reconnects the speaker once, every time', async () => {
+  await render();
+  await emit('stateChanged', { state: 'unknown' });
+  await emit('stateChanged', { state: 'poweredOn' });
+  expect(marshallBle.startScan).toHaveBeenCalledTimes(1);
+  await emit('deviceDiscovered', acton);
+  await emit('deviceUpdated', { identifier: 'A', isConnected: true });
+  marshallBle.connect.mockClear();
+
+  await cycleBluetooth();
+  expect(marshallBle.connect.mock.calls).toEqual([['A']]);
+
+  await emit('deviceUpdated', { identifier: 'A', isConnected: true });
+  await cycleBluetooth();
+  expect(marshallBle.connect.mock.calls).toEqual([['A'], ['A']]);
+});
+
+test('Bluetooth coming back leaves a speaker the user disconnected alone, until they connect it', async () => {
+  const renderer = await renderConnected();
+  await press(renderer, 'Disconnect');
+  marshallBle.connect.mockClear();
+
+  await cycleBluetooth();
+  expect(marshallBle.connect).not.toHaveBeenCalled();
+
+  await press(renderer, 'Connect');
+  await emit('deviceUpdated', { identifier: 'A', isConnected: true });
+  marshallBle.connect.mockClear();
+  await cycleBluetooth();
+  expect(marshallBle.connect).toHaveBeenCalledWith('A');
+});
+
+test('a search started while Bluetooth is off connects the lost speaker once it is found again', async () => {
+  const renderer = await renderConnected();
+  await emit('deviceUpdated', { identifier: 'A', isConnected: false });
+  await emit('stateChanged', { state: 'poweredOff' });
+  await press(renderer, 'Search Again');
+  marshallBle.connect.mockClear();
+  marshallBle.startScan.mockClear();
+
+  await emit('stateChanged', { state: 'poweredOn' });
+  expect(marshallBle.connect).not.toHaveBeenCalled();
+  expect(marshallBle.startScan).toHaveBeenCalledTimes(1);
+  await emit('deviceDiscovered', acton);
+  expect(marshallBle.connect.mock.calls).toEqual([['A']]);
+});
+
 test('other Bluetooth devices never become a speaker', async () => {
   const renderer = await render();
   await emit('deviceDiscovered', {
