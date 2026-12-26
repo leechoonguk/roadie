@@ -58,6 +58,8 @@ final class MarshallScanner: NSObject {
   private let queue = DispatchQueue(label: "marshall.ble.central")
   private lazy var central = CBCentralManager(delegate: self, queue: queue)
   private var peripherals: [UUID: CBPeripheral] = [:]
+  /// Peripherals reported connected and not yet reported disconnected.
+  private var linked: Set<UUID> = []
   /// The control characteristics and last-read values of each connected device.
   private var controls: [UUID: Controls] = [:]
   /// Peripherals whose GATT map has been reported this connection.
@@ -200,6 +202,8 @@ final class MarshallScanner: NSObject {
   /// The connected peripheral and its controls, or a reported failure. Runs on `queue`.
   private func connectedControls(_ identifier: String) -> (CBPeripheral, Controls)? {
     guard let peripheral = peripheral(identifier), peripheral.state == .connected else {
+      // Whoever asked believes the link is up; correct that along with the failure.
+      report(DeviceUpdate(identifier: identifier, isConnected: false))
       delegate?.scanner(self, didFail: identifier, message: "Device is not connected")
       return nil
     }
@@ -208,6 +212,14 @@ final class MarshallScanner: NSObject {
 
   private func report(_ update: DeviceUpdate) {
     delegate?.scanner(self, didUpdate: update)
+  }
+
+  /// Forgets a link and reports it down.
+  private func dropLink(_ identifier: UUID) {
+    linked.remove(identifier)
+    controls.removeValue(forKey: identifier)
+    mappedPeripherals.remove(identifier)
+    report(DeviceUpdate(identifier: identifier.uuidString, isConnected: false))
   }
 
   private static func describe(_ state: CBManagerState) -> String {
@@ -236,7 +248,16 @@ final class MarshallScanner: NSObject {
 extension MarshallScanner: CBCentralManagerDelegate {
   func centralManagerDidUpdateState(_ central: CBCentralManager) {
     delegate?.scanner(self, didChangeState: Self.describe(central.state))
-    if central.state == .poweredOn && wantsScan {
+    guard central.state == .poweredOn else {
+      // Leaving poweredOn drops every link, and CoreBluetooth documents no
+      // didDisconnectPeripheral for them: unreported, they would show as connected.
+      for identifier in linked { dropLink(identifier) }
+      // Below poweredOff the peripheral objects are invalid too; `peripheral(_:)`
+      // retrieves them again by identifier.
+      if central.state != .poweredOff { peripherals.removeAll() }
+      return
+    }
+    if wantsScan {
       central.scanForPeripherals(withServices: nil, options: nil)
     }
   }
@@ -263,6 +284,7 @@ extension MarshallScanner: CBCentralManagerDelegate {
 
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
     peripheral.delegate = self
+    linked.insert(peripheral.identifier)
     report(DeviceUpdate(identifier: peripheral.identifier.uuidString, isConnected: true))
     // Every service, not just the known three: which one carries control on a
     // given model is not settled, and the map below is how it gets settled.
@@ -280,9 +302,7 @@ extension MarshallScanner: CBCentralManagerDelegate {
   func centralManager(
     _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
   ) {
-    controls.removeValue(forKey: peripheral.identifier)
-    mappedPeripherals.remove(peripheral.identifier)
-    report(DeviceUpdate(identifier: peripheral.identifier.uuidString, isConnected: false))
+    dropLink(peripheral.identifier)
   }
 }
 

@@ -12,7 +12,7 @@ struct DeviceSnapshot: Codable, Equatable {
   var model: String?
   /// 0–100, or nil on a model without a battery (an ACTON III is mains-powered).
   var batteryPercent: Int?
-  let isConnected: Bool
+  var isConnected: Bool
   /// Speaker volume 0–`maxVolume`, in the speaker's own steps.
   var volume: Int?
   var maxVolume: Int?
@@ -112,5 +112,14 @@ enum SnapshotStore {
 
   static func load(from store: SharedStore) -> DeviceSnapshot? {
     store.read(DeviceSnapshot.self, from: file)
+  }
+
+  /// Marks the stored speaker disconnected, keeping its last readings.
+  /// Returns whether the stored snapshot changed.
+  static func markDisconnected(in store: SharedStore) throws -> Bool {
+    guard var snapshot = load(from: store), snapshot.isConnected else { return false }
+    snapshot.isConnected = false
+    try save(snapshot, to: store)
+    return true
   }
 }

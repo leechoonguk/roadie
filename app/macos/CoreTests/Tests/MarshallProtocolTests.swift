@@ -117,6 +117,19 @@ func snapshotRejectsValuesAWidgetGaugeWouldMisdraw(field: String, extra: [String
   #expect(SnapshotStore.load(from: store) == DeviceSnapshot.sample)
 }
 
+@Test func aPreviousRunsConnectionIsMarkedDownAndKeepsItsReadings() throws {
+  let store = SharedStore(
+    directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+  #expect(try !SnapshotStore.markDisconnected(in: store))
+
+  try SnapshotStore.save(.sample, to: store)
+  #expect(try SnapshotStore.markDisconnected(in: store))
+  var expected = DeviceSnapshot.sample
+  expected.isConnected = false
+  #expect(SnapshotStore.load(from: store) == expected)
+  #expect(try !SnapshotStore.markDisconnected(in: store))
+}
+
 @Test func disconnectEventCarriesNoReadings() {
   let body = DeviceUpdate(identifier: "A", isConnected: false).eventBody
   #expect(Set(body.keys) == ["identifier", "isConnected"])

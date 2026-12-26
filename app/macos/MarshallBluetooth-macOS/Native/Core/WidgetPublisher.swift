@@ -1,5 +1,6 @@
 import Foundation
 import WidgetKit
+import os
 
 enum WidgetPublishError: Error, Equatable {
   case invalidPayload(String)
@@ -8,6 +9,8 @@ enum WidgetPublishError: Error, Equatable {
 
 /// Turns the JavaScript payload into a snapshot, stores it, and reloads the widget.
 enum WidgetPublisher {
+  private static let log = Logger(subsystem: "com.uk.marshallbluetooth", category: "publisher")
+
   /// Builds a snapshot from `{ name, identifier, isConnected, model?, batteryPercent?,
   /// volume?, maxVolume?, bass?, treble? }`.
   ///
@@ -53,6 +56,22 @@ enum WidgetPublisher {
       throw WidgetPublishError.appGroupUnavailable
     }
     try SnapshotStore.save(snapshot, to: store)
+    announce()
+  }
+
+  /// The snapshot outlives the process that held the connection. The macOS app
+  /// calls this as it launches and quits, when it is connected to nothing, so
+  /// the widget and the menu never show a previous run's link as live.
+  static func publishDisconnected(bundle: Bundle = .main) {
+    guard let store = SharedStore(bundle: bundle) else { return }
+    do {
+      if try SnapshotStore.markDisconnected(in: store) { announce() }
+    } catch {
+      log.error("could not mark the speaker disconnected: \(error.localizedDescription, privacy: .public)")
+    }
+  }
+
+  private static func announce() {
     WidgetCenter.shared.reloadAllTimelines()
     // In-process listeners (the menu bar item) learn of the new snapshot here;
     // the widget learns through the timeline reload.

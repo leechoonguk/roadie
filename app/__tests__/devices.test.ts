@@ -1,4 +1,5 @@
 import {
+  applyControl,
   applyDiscovered,
   applyUpdate,
   type DeviceRow,
@@ -41,6 +42,15 @@ test('a new device starts disconnected with no battery reading', () => {
   });
 
   expect(rows[0]).toMatchObject({ batteryPercent: null, isConnected: false });
+});
+
+test('a control press racing a disconnect does not bring the speaker back as connected', () => {
+  const offline = applyUpdate([acton], { identifier: 'A', isConnected: false });
+
+  const [row] = applyControl(offline, 'A', { volume: 9 });
+
+  expect(row.isConnected).toBe(false);
+  expect(row.controlState.volume).toBe(9);
 });
 
 test('a disconnect keeps the last battery reading instead of erasing it', () => {

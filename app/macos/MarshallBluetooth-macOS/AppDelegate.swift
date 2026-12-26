@@ -61,6 +61,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    // Before the menu reads the snapshot and the window starts Bluetooth.
+    WidgetPublisher.publishDisconnected()
     AppUpdates.isAvailable = updater.updater.canCheckForUpdates
     NotificationCenter.default.addObserver(
       self, selector: #selector(checkForUpdates), name: AppUpdates.checkRequested, object: nil)
@@ -95,6 +97,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
   @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
     item.action != #selector(checkForUpdates) || updater.updater.canCheckForUpdates
+  }
+
+  /// The link ends with the process, and no disconnect report outlives it.
+  func applicationWillTerminate(_ notification: Notification) {
+    WidgetPublisher.publishDisconnected()
   }
 
   /// A menu bar app outlives its window; the widget relies on it staying up.

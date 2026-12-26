@@ -73,6 +73,23 @@ export function applyUpdate(
 }
 
 /**
+ * Shows a control change before the speaker confirms it. Unlike a report it
+ * says nothing about the connection: a press racing a disconnect must not
+ * bring the row back as connected.
+ */
+export function applyControl(
+  rows: readonly DeviceRow[],
+  identifier: string,
+  patch: ControlState,
+): DeviceRow[] {
+  return rows.map(row =>
+    row.identifier === identifier
+      ? { ...row, controlState: { ...row.controlState, ...patch } }
+      : row,
+  );
+}
+
+/**
  * The speakers to list: Marshall devices only, one row per speaker.
  *
  * One ACTON III advertises under two BLE identities with the same name, only

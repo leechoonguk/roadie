@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { SpeakerPanel } from '../components/SpeakerPanel';
 import { SpeakerSwitcher } from '../components/SpeakerSwitcher';
 import {
+  applyControl,
   applyDiscovered,
   applyUpdate,
   CONTROL_SERVICE,
@@ -159,7 +160,7 @@ export function DeviceScreen(): React.JSX.Element {
   // Applied locally first: the speaker's read-back follows within a round
   // trip, and a second press before it must step from the value just set.
   const changeControl = (identifier: string, patch: ControlState, send: () => void) => {
-    setRows(current => applyUpdate(current, { identifier, isConnected: true, controlState: patch }));
+    setRows(current => applyControl(current, identifier, patch));
     send();
   };
 
